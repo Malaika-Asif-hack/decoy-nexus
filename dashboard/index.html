@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decoy Nexus · Honeypot placement</title>
+<style>
+:root{
+  --bg:#11151B; --panel:#191F27; --panel2:#222A35; --canvas:#121820; --input:#151B23;
+  --text:#E6EBF1; --ink:#F1F4F7; --muted:#9BA7B5; --border:#303B49; --node:#8793A3;
+  --cyan:#42C7D9; --cyan-d:#25AFC2; --lime:#B6F36B; --coral:#F07878; --amber:#F3A65A; --purple:#A9A0FF;
+  --ui:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--ui);font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-rows:56px 1fr;height:100vh}
+
+/* ---- top bar ---- */
+.top{display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{font-size:17px;font-weight:700;color:var(--ink);letter-spacing:.2px}
+.brand small{color:var(--muted);font-size:12px;padding-left:10px;border-left:1px solid var(--border)}
+.spacer{flex:1}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;background:var(--panel2);border:1px solid var(--border);border-radius:999px;font-size:12px;color:var(--text);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lime);flex:none}
+.dot.busy{background:var(--amber);animation:pulse 1s infinite}
+.progress{position:fixed;left:0;top:0;height:2px;width:0;background:var(--cyan);transition:width .25s;z-index:50}
+.progress.on{width:70%;transition:width 8s cubic-bezier(.1,.6,.2,1)}
+
+/* ---- layout ---- */
+.layout{display:grid;grid-template-columns:316px minmax(0,1fr);min-height:0}
+.rail{overflow:auto;border-right:1px solid var(--border);padding:6px 16px 24px}
+.main{overflow:auto;padding:18px 22px 40px;display:flex;flex-direction:column;gap:16px}
+.group{padding:16px 0;border-bottom:1px solid var(--border)}
+.group>h2,.group>summary{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:12px}
+.group>summary{cursor:pointer;margin-bottom:0;list-style:none;display:flex;justify-content:space-between}
+.group>summary::-webkit-details-marker{display:none}
+.group>summary::after{content:"+";color:var(--muted)}
+.group[open]>summary::after{content:"–"}
+.group[open]>summary{margin-bottom:12px}
+.field{margin-bottom:12px}
+.field>label,.lab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:5px}
+.field output{color:var(--text);font-weight:600}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+input[type=number],input[type=text],select,textarea{width:100%;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:7px 9px}
+input[type=number]:hover,select:hover,textarea:hover{border-color:#44546a}
+input[type=range]{width:100%;accent-color:var(--cyan)}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 15px) 55%,calc(100% - 10px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:26px}
+select option{background:var(--panel2)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:flex;background:var(--input);border:1px solid var(--border);border-radius:7px;padding:2px;gap:2px}
+.seg button{flex:1;border:0;background:none;padding:6px 4px;border-radius:5px;cursor:pointer;color:var(--muted);font-size:13px;white-space:nowrap}
+.seg button[aria-checked=true]{background:var(--panel2);color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--cyan)}
+.seg.purple button[aria-checked=true]{box-shadow:inset 0 -2px 0 var(--purple)}
+.btn{border:1px solid var(--border);background:var(--panel2);padding:8px 13px;border-radius:7px;cursor:pointer;font-weight:600;font-size:13px}
+.btn:hover:not(:disabled){border-color:#4b5d74;background:#28323f}
+.btn:disabled{opacity:.5;cursor:progress}
+.btn.primary{background:var(--cyan);color:#07272d;border-color:var(--cyan)}
+.btn.primary:hover:not(:disabled){background:var(--cyan-d);border-color:var(--cyan-d)}
+.btn.accent{background:var(--lime);color:#1b2a0a;border-color:var(--lime)}
+.btn.accent:hover:not(:disabled){background:#a4e458;border-color:#a4e458}
+.btn.danger{color:var(--coral)}
+.btn.small{padding:4px 9px;font-size:12px;font-weight:500}
+.btn.icon{padding:6px 10px;min-width:34px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.btnrow .btn.primary,.btnrow .btn.accent{flex:1}
+.placed{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;min-height:26px}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:5px;font-size:12px;border:1px solid var(--border);background:var(--panel2)}
+.tag.decoy{border-color:#7a5a36;background:#2e251b;color:var(--amber)}
+.tag button{background:none;border:0;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:14px;line-height:1}
+.empty{color:var(--muted);font-size:12px}
+.presets{display:flex;gap:6px;margin-bottom:12px}
+.presets .btn{flex:1;padding:5px 4px;font-size:12px;font-weight:500}
+
+/* ---- cards ---- */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px}
+.card>header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);min-height:52px}
+.card>header h2{font-size:14px;font-weight:700;color:var(--ink)}
+.card>header .sub{color:var(--muted);font-size:12px}
+.card .body{padding:16px}
+.kpis{display:grid;grid-template-columns:1.35fr repeat(4,1fr);gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:13px 15px;min-width:0}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:26px;font-weight:700;color:var(--ink);line-height:1.2;margin-top:3px}
+.kpi.score .v{font-size:32px}
+.kpi .d{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .bar{height:4px;border-radius:2px;background:var(--panel2);margin-top:8px;overflow:hidden}
+.kpi .bar i{display:block;height:100%}
+.good{color:var(--lime)} .bad{color:var(--coral)} .warn{color:var(--amber)}
+
+/* ---- map ---- */
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px}
+.mapwrap{position:relative;background:var(--canvas);min-height:470px}
+.mapwrap svg{display:block;width:100%;height:470px;touch-action:none}
+.inspector{border-left:1px solid var(--border);padding:16px;overflow:auto;max-height:470px}
+.inspector h3{font-size:13px;color:var(--ink);margin-bottom:8px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.replaybar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--border);flex-wrap:wrap}
+.replaybar input[type=range]{flex:1;min-width:120px;width:auto}
+.replaybar select{width:auto;padding:5px 24px 5px 8px}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.pill.cap{background:#2c2a18;color:var(--amber);border:1px solid #6b5a2e}
+.pill.cmp{background:#3a1e22;color:var(--coral);border:1px solid #7a3a42}
+.pill.nor{background:var(--panel2);color:var(--muted);border:1px solid var(--border)}
+.pill.run{background:#173039;color:var(--cyan);border:1px solid #2b6573}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.stats div{background:var(--panel2);border-radius:6px;padding:7px 9px}
+.stats b{display:block;font-size:17px;color:var(--ink)}
+.stats span{font-size:11px;color:var(--muted)}
+.expl{color:var(--text);font-size:13px;margin:8px 0 12px}
+.mini{width:100%;border-collapse:collapse;font-size:12px}
+.mini th{color:var(--muted);font-weight:500;text-align:left;padding:3px 4px}
+.mini td{padding:4px;border-top:1px solid var(--border)}
+.fl{display:flex;flex-wrap:wrap;gap:5px}
+
+/* ---- tabs & tables ---- */
+.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--border);overflow:auto}
+.tabs button{background:none;border:0;padding:13px 14px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--cyan);font-weight:600}
+table.data{width:100%;min-width:560px;border-collapse:collapse}
+table.data th{text-align:left;font-size:12px;font-weight:500;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.data td{padding:9px 10px;border-bottom:1px solid #242d39;vertical-align:middle}
+table.data tr.cur td{background:#173039}
+table.data tr.click{cursor:pointer}
+table.data tr.click:hover td{background:#1e2733}
+.num{text-align:right;font-family:var(--mono);font-size:13px}
+th.num{font-family:var(--ui)}
+.scroll{overflow:auto;max-height:420px}
+.obar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--panel2);min-width:120px}
+.obar .cap{background:var(--lime)} .obar .cmp{background:var(--coral)} .obar .nor{background:#5b6675}
+.cell{display:grid;gap:5px;min-width:200px}
+.cell small{color:var(--muted);font-size:12px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px}
+.hbar{display:grid;grid-template-columns:36px 1fr 44px;align-items:center;gap:8px;margin:7px 0;font-size:12px}
+.hbar i{display:block;height:10px;border-radius:3px}
+.note{color:var(--muted);font-size:12px;margin-top:12px;max-width:80ch}
+.empty-state{padding:34px 16px;text-align:center;color:var(--muted)}
+.empty-state b{display:block;color:var(--ink);margin-bottom:4px;font-size:14px}
+textarea.json{height:300px;font-family:var(--mono);font-size:12px;resize:vertical;white-space:pre}
+.formrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.formrow .field{margin:0;width:140px}
+.cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px}
+.cols h3,.sect{font-size:13px;color:var(--ink);margin-bottom:8px}
+.stack{display:grid;gap:8px;align-content:start}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px}
+
+/* ---- toast ---- */
+.toasts{position:fixed;right:18px;bottom:18px;display:grid;gap:8px;z-index:60;max-width:420px}
+.toast{background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--cyan);padding:10px 14px;border-radius:7px;font-size:13px}
+.toast.error{border-left-color:var(--coral)}
+
+@keyframes pulse{50%{opacity:.35}}
+@keyframes ring{from{r:23;opacity:.9}to{r:36;opacity:0}}
+.ring{animation:ring 1.4s ease-out infinite}
+@media (prefers-reduced-motion:reduce){.ring,.dot.busy{animation:none}.progress.on{transition:none}}
+@media (max-width:1180px){
+  .layout{display:block;overflow:auto}
+  .app{height:auto;min-height:100vh}
+  .rail{border-right:0;border-bottom:1px solid var(--border)}
+  .mapgrid{grid-template-columns:1fr}.inspector{border-left:0;border-top:1px solid var(--border);max-height:none}
+  .kpis{grid-template-columns:repeat(2,1fr)} .split,.cols{grid-template-columns:1fr}
+  .brand small{display:none} .chip{display:none}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="14" cy="14" r="11" fill="none" stroke="#42C7D9" stroke-width="1.5" stroke-dasharray="3 3"/>
+        <circle cx="14" cy="14" r="6" fill="none" stroke="#F3A65A" stroke-width="1.8"/>
+        <circle cx="14" cy="14" r="2.2" fill="#F07878"/>
+      </svg>
+      <h1>Decoy Nexus</h1><small>Honeypot placement simulator</small>
+    </div>
+    <div class="spacer"></div>
+    <span class="chip" id="topoChip"></span>
+    <span class="chip" id="modelChip"></span>
+    <span class="chip"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></span>
+  </header>
+
+  <div class="layout">
+    <aside class="rail" aria-label="Controls">
+      <section class="group">
+        <h2>Attack simulation</h2>
+        <div class="field"><label id="algoLab">Search algorithm</label>
+          <div class="seg" id="algoSeg" role="radiogroup" aria-labelledby="algoLab">
+            <button role="radio" data-v="GBFS" aria-checked="true">GBFS</button>
+            <button role="radio" data-v="A*" aria-checked="false">A*</button>
+          </div>
+        </div>
+        <div class="field"><label for="startSel">Entry point</label><select id="startSel"></select></div>
+        <div class="btnrow"><button class="btn primary" id="runBtn">Run attack</button><button class="btn" id="cmpBtn">Compare both</button></div>
+        <p class="hint">Click any host on the map to place or remove a decoy before you run.</p>
+      </section>
+
+      <section class="group">
+        <h2>Defense</h2>
+        <div class="field"><label for="budget">Decoy budget <output id="budgetOut"></output></label>
+          <input type="range" id="budget" min="0" max="7" value="2"></div>
+        <div class="lab"><span>Placed decoys</span><span id="placedCount"></span></div>
+        <div class="placed" id="placed"></div>
+        <div class="field"><label id="methodLab">Optimizer</label>
+          <div class="seg purple" id="methodSeg" role="radiogroup" aria-labelledby="methodLab">
+            <button role="radio" data-v="hill" aria-checked="true">Hill climb</button>
+            <button role="radio" data-v="anneal" aria-checked="false">Annealing</button>
+            <button role="radio" data-v="exact" aria-checked="false">Exact</button>
+          </div></div>
+        <div class="two">
+          <div class="field" id="restartsField"><label for="restarts">Restarts</label><input type="number" id="restarts" value="12" min="1"></div>
+          <div class="field" id="iterField" hidden><label for="iters">Iterations</label><input type="number" id="iters" value="300" min="1"></div>
+          <div class="field"><label for="optSeed">Optimizer seed</label><input type="number" id="optSeed" value="7"></div>
+        </div>
+        <div class="btnrow"><button class="btn accent" id="optBtn">Optimize placement</button><button class="btn" id="clearBtn">Clear</button></div>
+      </section>
+
+      <details class="group" open>
+        <summary>Attacker model</summary>
+        <div class="presets" id="presets">
+          <button class="btn" data-p="perfect">Perfect</button>
+          <button class="btn" data-p="realistic">Realistic</button>
+          <button class="btn" data-p="skilled">Skilled</button>
+        </div>
+        <div class="two">
+          <div class="field"><label for="noise">Heuristic noise</label><input type="number" id="noise" value="0" min="0" step="0.1"></div>
+          <div class="field"><label for="detect">Detect chance</label><input type="number" id="detect" value="0" min="0" max="1" step="0.05"></div>
+          <div class="field"><label for="lure">Decoy lure</label><input type="number" id="lure" value="0" min="0" step="0.1"></div>
+          <div class="field"><label for="trials">Trials</label><input type="number" id="trials" value="30" min="1"></div>
+        </div>
+        <div class="field"><label for="mseed">Attacker seed</label><input type="number" id="mseed" value="0"></div>
+        <p class="hint">With noise and detection at zero the attacker is perfect and trials are ignored.</p>
+      </details>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="kpis" id="kpis" aria-live="polite"></div>
+
+      <section class="card" aria-labelledby="mapTitle">
+        <header id="mapHead"></header>
+        <div class="mapgrid">
+          <div class="mapwrap" id="mapWrap"></div>
+          <aside class="inspector" id="inspector" aria-live="polite"></aside>
+        </div>
+        <div class="replaybar" id="replayBar"></div>
+        <div class="legend" id="legend"></div>
+      </section>
+
+      <section class="card">
+        <div class="tabs" role="tablist" id="tabs"></div>
+        <div class="body" id="tabBody" role="tabpanel"></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toasts" id="toasts" role="status"></div>
+
+<script>
+"use strict";
+/* ============================== helpers ============================== */
+const $ = (sel, el = document) => el.querySelector(sel);
+const SVGNS = "http://www.w3.org/2000/svg";
+function append(el, kids) { for (const k of kids.flat(Infinity)) { if (k == null || k === false) continue; el.append(k.nodeType ? k : document.createTextNode(String(k))); } }
+function make(ns, tag, attrs, kids) {
+  const el = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.setAttribute("class", v);
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value" && !ns) el.value = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  append(el, kids); return el;
+}
+const h = (tag, attrs, ...kids) => make(null, tag, attrs, kids);
+const s = (tag, attrs, ...kids) => make(SVGNS, tag, attrs, kids);
+const clear = el => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+const num = (v, d = 1) => v == null ? "∞" : (Math.round(v * 10 ** d) / 10 ** d).toFixed(d);
+const pct = v => `${num(v, 0)}%`;
+const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v * 100) / 100);
+const OUT = { "Captured by decoy": "cap", "Real asset compromised": "cmp", "No route found": "nor" };
+const SEP = "\u0001";
+const mean = (a, k) => { const v = Object.values(a); return v.length ? v.reduce((t, x) => t + x[k], 0) / v.length : 0; };
+
+function toast(msg, error = false) {
+  const t = h("div", { class: "toast" + (error ? " error" : "") }, msg);
+  $("#toasts").append(t); setTimeout(() => t.remove(), error ? 7000 : 3500);
+}
+let pending = 0;
+function setBusy(on, label) {
+  pending += on ? 1 : -1;
+  const busy = pending > 0;
+  $("#statusDot").classList.toggle("busy", busy);
+  $("#statusText").textContent = busy ? (label || "Working…") : S.status;
+  const bar = $("#progress");
+  if (busy) bar.classList.add("on"); else { bar.classList.remove("on"); bar.style.width = "100%"; setTimeout(() => bar.style.width = "", 250); }
+}
+async function api(path, body) {
+  const get = body === undefined;
+  const res = await fetch(path, { method: get ? "GET" : "POST", headers: get ? {} : { "Content-Type": "application/json" },
+    body: get ? undefined : JSON.stringify(body) });
+  let data = {}; try { data = await res.json(); } catch (_) {}
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+/* Run an async action with a disabled button, busy indicator and error toast. */
+async function act(btn, label, fn) {
+  if (btn) btn.disabled = true; setBusy(true, label);
+  try { return await fn(); } catch (e) { toast(e.message, true); }
+  finally { if (btn) btn.disabled = false; setBusy(false); }
+}
+
+/* ============================== state ============================== */
+const PRESETS = {
+  perfect:   { noise: 0,   detect: 0,   lure: 0,   trials: 1 },
+  realistic: { noise: 1,   detect: 0.3, lure: 1,   trials: 30 },
+  skilled:   { noise: 0.5, detect: 0.6, lure: 0.5, trials: 30 },
+};
+const S = {
+  topo: null, weights: null, decoys: new Set(), algo: "GBFS", start: null, method: "hill",
+  evalData: null, baseline: null, evalSeq: 0,
+  replay: { results: {}, algo: "GBFS", idx: -1, timer: null, speed: 750 },
+  runs: [], bench: null, benchSeeds: 6, tab: "entries", edit: null, drag: null, status: "Ready",
+};
+
+/* ============================== model + header ============================== */
+function readModel() {
+  const f = id => $("#" + id).value.trim();
+  return { noise: f("noise") || 0, detect_prob: f("detect") || 0, lure: f("lure") || 0, trials: f("trials") || 1, seed: f("mseed") || 0 };
+}
+function modelLabel() {
+  const m = readModel();
+  if (!(+m.noise > 0 || +m.detect_prob > 0 || +m.lure > 0)) return "Perfect-knowledge attacker";
+  return `Noise ${+m.noise} · detects ${Math.round(m.detect_prob * 100)}% · lure ${+m.lure} · ${+m.trials} trials`;
+}
+function renderHeader() {
+  $("#topoChip").textContent = `${Object.keys(S.topo.network).length} nodes · ${S.topo.entry_nodes.length} entries · ${S.topo.eligible_decoys.length} decoy sites`;
+  $("#modelChip").textContent = modelLabel();
+}
+
+/* ============================== rail ============================== */
+function setSeg(id, value) { for (const b of $(id).children) b.setAttribute("aria-checked", String(b.dataset.v === value)); }
+function renderRail() {
+  const sel = clear($("#startSel"));
+  for (const n of S.topo.entry_nodes) sel.append(h("option", { value: n }, n));
+  if (!S.topo.entry_nodes.includes(S.start)) S.start = S.topo.entry_nodes[0];
+  sel.value = S.start;
+  const b = $("#budget"); $("#budgetOut").textContent = b.value;
+  setSeg("#algoSeg", S.algo); setSeg("#methodSeg", S.method);
+  $("#restartsField").hidden = S.method !== "hill";
+  $("#iterField").hidden = S.method !== "anneal";
+  const placed = clear($("#placed")), list = [...S.decoys].sort();
+  if (!list.length) placed.append(h("span", { class: "empty" }, "None yet. Click hosts on the map."));
+  for (const d of list) placed.append(h("span", { class: "tag decoy" }, d,
+    h("button", { "aria-label": `Remove decoy ${d}`, onclick: () => toggleDecoy(d) }, "×")));
+  const pc = $("#placedCount"), over = S.decoys.size > +b.value;
+  pc.textContent = `${S.decoys.size} of ${b.value} in budget`; pc.className = over ? "warn" : "";
+}
+
+/* ============================== KPIs ============================== */
+function renderKPIs() {
+  const box = clear($("#kpis")), e = S.evalData;
+  const tile = (cls, k, v, d, bar) => h("div", { class: "kpi " + cls }, h("div", { class: "k" }, k),
+    h("div", { class: "v" }, v), d != null && h("div", { class: "d" }, d),
+    bar && h("div", { class: "bar" }, h("i", { style: { width: bar[0] + "%", background: bar[1] } })));
+  if (!e) {
+    for (const k of ["Defender score", "Capture rate", "Compromise rate", "Avg nodes explored", "Avg path cost"])
+      box.append(tile(k === "Defender score" ? "score" : "", k, "…", "Evaluating"));
+    return;
+  }
+  const lift = e.score - S.baseline, a = e.by_algorithm;
+  const both = key => Object.entries(a).map(([n, v]) => `${n} ${num(v[key], 1)}`).join(" · ");
+  const scoreTile = tile("score", "Defender score", num(e.score, Number.isInteger(e.score) ? 0 : 1),
+    S.decoys.size ? `${signed(lift)} vs no decoys (${num(S.baseline, Number.isInteger(S.baseline) ? 0 : 1)})` : "No decoys placed");
+  if (S.decoys.size) scoreTile.querySelector(".d").classList.add(lift > 0 ? "good" : lift < 0 ? "bad" : "x");
+  box.append(scoreTile,
+    tile("", "Capture rate", pct(e.capture_rate), `${e.captures} of ${e.total} runs`, [e.capture_rate, "var(--lime)"]),
+    tile("", "Compromise rate", pct(e.compromise_rate), `${e.compromises} of ${e.total} runs`, [e.compromise_rate, "var(--coral)"]),
+    tile("", "Avg nodes explored", num(mean(a, "mean_explored")), both("mean_explored")),
+    tile("", "Avg path cost", num(mean(a, "mean_cost")), both("mean_cost")));
+}
+
+/* ============================== network map ============================== */
+const MAP_H = 470, PAD_X = 56, PAD_TOP = 34, PAD_BOT = 62;
+let mapW = 700;
+function edgesOf(net) {
+  const seen = new Set(), out = [];
+  for (const [a, nbs] of Object.entries(net)) for (const b of nbs) {
+    const key = [a, b].sort().join(SEP); if (!seen.has(key)) { seen.add(key); out.push([a, b]); } }
+  return out;
+}
+function activeTopo() {
+  if (!S.edit) return { positions: S.topo.positions, edges: edgesOf(S.topo.network), entries: S.topo.entry_nodes,
+                        asset: S.topo.real_asset, eligible: new Set(S.topo.eligible_decoys) };
+  const ed = S.edit;
+  return { positions: ed.positions, edges: [...ed.edges].map(k => k.split(SEP)), entries: ed.entries, asset: ed.asset,
+           eligible: new Set(Object.keys(ed.positions).filter(n => !ed.entries.includes(n) && n !== ed.asset)) };
+}
+const px = p => [PAD_X + p[0] * (mapW - 2 * PAD_X), PAD_TOP + p[1] * (MAP_H - PAD_TOP - PAD_BOT)];
+const unpx = (x, y, r) => [Math.min(Math.max((x - r.left - PAD_X) / (mapW - 2 * PAD_X), 0), 1),
+                           Math.min(Math.max((y - r.top - PAD_TOP) / (MAP_H - PAD_TOP - PAD_BOT), 0), 1)];
+
+function replayView() {
+  const r = S.replay.results[S.replay.algo];
+  if (!r || S.replay.idx < 0 || !r.events.length) return null;
+  const idx = Math.min(S.replay.idx, r.events.length - 1), evs = r.events.slice(0, idx + 1), ev = evs[idx];
+  return { r, ev, idx, last: idx === r.events.length - 1,
+           closed: new Set(evs.map(e => e.current_node).filter(Boolean)),
+           frontier: new Set((ev.frontier || []).map(f => f.node)), path: ev.path_so_far || [] };
+}
+function nodeShape(kind, x, y, attrs) {
+  if (kind === "asset") return s("rect", { x: x - 20, y: y - 20, width: 40, height: 40, rx: 9, ...attrs });
+  if (kind === "decoy") return s("path", { d: `M${x} ${y - 25}L${x + 25} ${y}L${x} ${y + 25}L${x - 25} ${y}Z`, ...attrs });
+  return s("circle", { cx: x, cy: y, r: 20, ...attrs });
+}
+function renderMap() {
+  const wrap = $("#mapWrap"); mapW = Math.max(wrap.clientWidth || 700, 360);
+  const T = activeTopo(), rv = S.edit ? null : replayView(), ed = S.edit;
+  const svg = s("svg", { viewBox: `0 0 ${mapW} ${MAP_H}`, role: "group", "aria-label": "Network map" });
+  const pathEdges = new Set();
+  if (rv) for (let i = 1; i < rv.path.length; i++) pathEdges.add([rv.path[i - 1], rv.path[i]].sort().join(SEP));
+  for (const [a, b] of T.edges) {
+    if (!T.positions[a] || !T.positions[b]) continue;
+    const [x1, y1] = px(T.positions[a]), [x2, y2] = px(T.positions[b]), on = pathEdges.has([a, b].sort().join(SEP));
+    svg.append(s("line", { x1, y1, x2, y2, stroke: on ? "#F3A65A" : "#3a4859", "stroke-width": on ? 3.5 : 1.8, "stroke-linecap": "round" }));
+  }
+  for (const [name, p] of Object.entries(T.positions)) {
+    const [x, y] = px(p);
+    const isAsset = name === T.asset, isEntry = T.entries.includes(name);
+    const isDecoy = !ed && S.decoys.has(name), canDecoy = T.eligible.has(name);
+    const kind = isAsset ? "asset" : isDecoy ? "decoy" : "host";
+    let fill = "#252E39", stroke = "#8793A3", sw = 2, dash = null, badge = null, current = false;
+    if (isEntry) { stroke = "#42C7D9"; fill = "#173039"; }
+    if (isAsset) { stroke = "#F07878"; fill = "#3A1E22"; }
+    if (isDecoy) { stroke = "#F3A65A"; fill = "#3A2C1B"; }
+    if (rv) {
+      if (rv.closed.has(name) && kind === "host" && !isEntry) fill = "#1B2E3A";
+      if (rv.frontier.has(name)) { stroke = "#42C7D9"; dash = "4 3"; }
+      if (rv.r.avoided.includes(name) && rv.closed.has(name)) { stroke = "#E0B84C"; dash = "2 3"; badge = "avoided"; }
+      if (rv.ev.current_node === name) {
+        current = true; sw = 3.5; dash = null;
+        if (rv.last && rv.ev.outcome === "Captured by decoy") { fill = "#6b4a24"; badge = "captured"; }
+        else if (rv.last && rv.ev.outcome === "Real asset compromised") { fill = "#7a2c36"; badge = "compromised"; }
+        else stroke = "#B6F36B";
+      }
+    }
+    if (ed && ed.sel === name) { stroke = "#ffffff"; sw = 4; }
+    if (ed && ed.from === name) { stroke = "#B6F36B"; sw = 4; }
+    const interactive = ed || canDecoy;
+    const g = s("g", { tabindex: interactive ? 0 : null, role: interactive ? "button" : null,
+      style: { cursor: ed ? (ed.tool === "move" ? "grab" : "pointer") : canDecoy ? "pointer" : "default" },
+      "aria-label": `${name}${isAsset ? ", real asset" : isEntry ? ", entry point" : ""}${isDecoy ? ", decoy placed" : ""}`,
+      "aria-pressed": !ed && canDecoy ? String(isDecoy) : null });
+    if (current) g.append(s("circle", { cx: x, cy: y, r: 23, fill: "none", stroke: "#B6F36B", "stroke-width": 2, class: "ring" }));
+    g.append(nodeShape(kind, x, y, { fill, stroke, "stroke-width": sw, "stroke-dasharray": dash }));
+    if (isEntry) g.append(s("path", { d: `M${x - 5} ${y - 5}L${x + 5} ${y}L${x - 5} ${y + 5}Z`, fill: "#42C7D9", style: { pointerEvents: "none" } }));
+    if (isAsset) g.append(s("circle", { cx: x, cy: y, r: 5, fill: "#F07878", style: { pointerEvents: "none" } }));
+    if (isDecoy) g.append(s("circle", { cx: x, cy: y, r: 4, fill: "#F3A65A", style: { pointerEvents: "none" } }));
+    g.append(s("text", { x, y: y + 41, "text-anchor": "middle", fill: "#E6EBF1", "font-size": 12,
+      "font-weight": isAsset || isDecoy ? 700 : 500, style: { pointerEvents: "none" } }, name));
+    if (badge) g.append(s("text", { x, y: y - 31, "text-anchor": "middle", "font-size": 11, "font-weight": 700,
+      fill: badge === "captured" ? "#F3A65A" : badge === "compromised" ? "#F07878" : "#E0B84C", style: { pointerEvents: "none" } }, badge));
+    if (ed) g.addEventListener("pointerdown", e => { e.stopPropagation(); editNodeDown(name, e); });
+    else if (canDecoy) {
+      g.addEventListener("click", () => toggleDecoy(name));
+      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDecoy(name); } });
+    }
+    svg.append(g);
+  }
+  if (ed) svg.addEventListener("pointerdown", e => editBackgroundDown(e, svg));
+  clear(wrap).append(svg);
+  if (!Object.keys(T.positions).length) wrap.append(h("div", { class: "empty-state", style: { position: "absolute", inset: "0", paddingTop: "170px", pointerEvents: "none" } },
+    h("b", null, "Empty canvas"), "Choose Add node, then click here to create your first host."));
+}
+
+function renderMapHead() {
+  const head = clear($("#mapHead")), ed = S.edit;
+  head.append(h("h2", { id: "mapTitle" }, ed ? "Editing topology" : "Network map"));
+  if (!ed) {
+    head.append(h("span", { class: "sub" }, "Click a host to place or remove a decoy"), h("span", { class: "spacer" }),
+      h("button", { class: "btn small", onclick: startEdit }, "Edit topology"));
+    return;
+  }
+  const tool = (v, label) => h("button", { role: "radio", "aria-checked": String(ed.tool === v),
+    onclick: () => { ed.tool = v; ed.from = null; renderEditing(); } }, label);
+  const need = fn => () => ed.sel ? fn() : toast("Select a node first.", true);
+  head.append(h("div", { class: "seg", role: "radiogroup", "aria-label": "Edit tool", style: { width: "270px" } },
+      tool("move", "Move"), tool("add", "Add node"), tool("connect", "Connect")),
+    h("span", { class: "spacer" }),
+    h("button", { class: "btn small", onclick: need(() => toggleEntry(ed.sel)) }, "Toggle entry"),
+    h("button", { class: "btn small", onclick: need(() => setAsset(ed.sel)) }, "Set as asset"),
+    h("button", { class: "btn small danger", onclick: need(() => removeNode(ed.sel)) }, "Delete"),
+    h("button", { class: "btn small", onclick: stopEdit }, "Discard"),
+    h("button", { class: "btn small accent", onclick: e => applyEdit(e.currentTarget) }, "Validate & apply"));
+}
+
+function renderLegend() {
+  const sw = (inner, label) => { const el = s("svg", { width: 18, height: 18, viewBox: "0 0 18 18", "aria-hidden": "true" }); el.append(inner); return h("span", null, el, label); };
+  clear($("#legend")).append(
+    sw(s("circle", { cx: 9, cy: 9, r: 6, fill: "#173039", stroke: "#42C7D9", "stroke-width": 2 }), "Entry point"),
+    sw(s("circle", { cx: 9, cy: 9, r: 6, fill: "#252E39", stroke: "#8793A3", "stroke-width": 2 }), "Host"),
+    sw(s("path", { d: "M9 1L17 9L9 17L1 9Z", fill: "#3A2C1B", stroke: "#F3A65A", "stroke-width": 2 }), "Decoy"),
+    sw(s("rect", { x: 3, y: 3, width: 12, height: 12, rx: 3, fill: "#3A1E22", stroke: "#F07878", "stroke-width": 2 }), "Real asset"),
+    sw(s("line", { x1: 1, y1: 9, x2: 17, y2: 9, stroke: "#F3A65A", "stroke-width": 3 }), "Attack route"),
+    sw(s("circle", { cx: 9, cy: 9, r: 6, fill: "none", stroke: "#42C7D9", "stroke-width": 2, "stroke-dasharray": "3 2" }), "On frontier"));
+}
+
+/* ============================== replay ============================== */
+function renderReplayBar() {
+  const bar = clear($("#replayBar")), results = S.replay.results, algos = Object.keys(results);
+  bar.hidden = !!S.edit; if (S.edit) return;
+  if (!algos.length) { bar.append(h("span", { class: "empty" }, "No attack recorded. Run an attack to step through the search.")); return; }
+  const r = results[S.replay.algo], n = r.events.length, i = Math.min(S.replay.idx, n - 1), playing = !!S.replay.timer;
+  if (algos.length > 1) {
+    const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Replay algorithm", style: { width: "130px" } });
+    for (const a of algos) seg.append(h("button", { role: "radio", "aria-checked": String(a === S.replay.algo),
+      onclick: () => { stopPlay(); S.replay.algo = a; S.replay.idx = 0; renderReplayAll(); } }, a));
+    bar.append(seg);
+  }
+  const ib = (label, text, fn) => h("button", { class: "btn icon", title: label, "aria-label": label, onclick: fn }, text);
+  bar.append(ib("Restart", "⏮", () => { stopPlay(); seek(0); }), ib("Previous step", "◀", () => { stopPlay(); seek(i - 1); }),
+    ib(playing ? "Pause" : "Play", playing ? "❚❚" : "▶", togglePlay), ib("Next step", "▶|", () => { stopPlay(); seek(i + 1); }),
+    h("input", { type: "range", min: 0, max: n - 1, value: i, "aria-label": "Replay step", oninput: e => { stopPlay(); seek(+e.target.value); } }),
+    h("span", { style: { color: "var(--muted)", minWidth: "78px", fontSize: "12px" } }, `Step ${i + 1} of ${n}`));
+  const sp = h("select", { "aria-label": "Replay speed", onchange: e => { S.replay.speed = +e.target.value; if (S.replay.timer) { stopPlay(); startPlay(); } } });
+  for (const v of [1500, 750, 350, 150]) sp.append(h("option", { value: v, selected: v === S.replay.speed }, `${v} ms`));
+  bar.append(sp);
+}
+function seek(i) {
+  const r = S.replay.results[S.replay.algo]; if (!r) return;
+  S.replay.idx = Math.max(0, Math.min(i, r.events.length - 1));
+  if (S.replay.idx === r.events.length - 1) stopPlay();
+  renderReplayAll();
+}
+function startPlay() {
+  const r = S.replay.results[S.replay.algo]; if (!r) return;
+  if (S.replay.idx >= r.events.length - 1) S.replay.idx = 0;
+  S.replay.timer = setInterval(() => seek(S.replay.idx + 1), S.replay.speed); renderReplayAll();
+}
+function stopPlay() { if (S.replay.timer) { clearInterval(S.replay.timer); S.replay.timer = null; } }
+function togglePlay() { if (S.replay.timer) { stopPlay(); renderReplayAll(); } else startPlay(); }
+function clearReplay() { stopPlay(); S.replay.results = {}; S.replay.idx = -1; }
+function renderReplayAll() { renderMap(); renderInspector(); renderReplayBar(); if (S.tab === "log") renderTab(); }
+
+function renderInspector() {
+  const box = clear($("#inspector")), rv = S.edit ? null : replayView();
+  if (S.edit) {
+    const w = draftWarnings(), ed = S.edit;
+    box.append(h("h3", null, "Draft"),
+      h("p", { class: "expl" }, `${Object.keys(ed.positions).length} nodes, ${ed.edges.size} links. Entries: ${ed.entries.join(", ") || "none"}. Asset: ${ed.asset || "none"}. Selected: ${ed.sel || "none"}.`),
+      h("p", { class: "hint" }, "Move drags a node. Add node creates one where you click. Connect links or unlinks two nodes. Press Delete to remove the selected node, Esc to discard."));
+    if (w.length) box.append(h("h3", { class: "warn", style: { marginTop: "14px" } }, "Check before applying"),
+      h("ul", { style: { paddingLeft: "18px", margin: 0 } }, w.map(x => h("li", { class: "hint" }, x))));
+    return;
+  }
+  if (!rv) {
+    box.append(h("h3", null, "Step inspector"),
+      h("p", { class: "expl" }, "Run an attack to see how the search picks its next host: cost so far (g), estimated distance to the goal (h) and priority (f)."),
+      h("p", { class: "hint" }, "GBFS ranks hosts by h alone. A* ranks by g + h."));
+    return;
+  }
+  const { r, ev } = rv, f = v => v == null ? "∞" : num(v, Number.isInteger(v) ? 0 : 2);
+  box.append(h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+    h("span", { class: "pill " + (rv.last ? OUT[r.outcome] : "run") }, rv.last ? r.outcome : "Searching"),
+    h("span", { class: "hint", style: { margin: 0 } }, `${r.algorithm} from ${r.start}`)));
+  if (ev.current_node) box.append(h("div", { class: "stats" },
+    h("div", null, h("b", null, f(ev.g)), h("span", null, "g cost")), h("div", null, h("b", null, f(ev.h)), h("span", null, "h estimate")),
+    h("div", null, h("b", null, f(ev.f)), h("span", null, "f priority"))));
+  box.append(h("p", { class: "expl" }, ev.explanation));
+  if (rv.last) box.append(h("p", { class: "hint", style: { marginBottom: "12px" } },
+    r.path.length ? `Route: ${r.path.join(" → ")}. ${r.cost} hops, ${r.explored} hosts expanded.` : `${r.explored} hosts expanded.`));
+  if (ev.evaluated_nodes && ev.evaluated_nodes.length) {
+    box.append(h("h3", null, "Neighbours checked"));
+    const t = h("table", { class: "mini" }, h("tr", null, h("th", null, "Host"), h("th", null, "f"), h("th", null, "Result")));
+    for (const e of ev.evaluated_nodes) t.append(h("tr", null, h("td", null, e.node), h("td", null, f(e.f)), h("td", { style: { color: "var(--muted)" } }, e.status)));
+    box.append(t);
+  }
+  if (ev.frontier && ev.frontier.length) {
+    box.append(h("h3", { style: { margin: "14px 0 6px" } }, "Frontier, next first"),
+      h("div", { class: "fl" }, ev.frontier.map(x => h("span", { class: "tag" }, `${x.node} · ${f(x.f)}`))));
+  }
+}
+
+/* ============================== tabs ============================== */
+const TABS = [["entries", "Entry points"], ["log", "Search log"], ["optimizer", "Optimizer runs"], ["bench", "Benchmark"], ["topology", "Topology"]];
+function renderTabs() {
+  const t = clear($("#tabs"));
+  for (const [id, label] of TABS) t.append(h("button", { role: "tab", "aria-selected": String(S.tab === id),
+    onclick: () => { S.tab = id; renderTabs(); renderTab(); } }, label));
+}
+function renderTab() {
+  const body = clear($("#tabBody"));
+  ({ entries: tabEntries, log: tabLog, optimizer: tabOptimizer, bench: tabBench, topology: tabTopology })[S.tab](body);
+}
+function outcomeBar(c) {
+  const t = c.runs || 1, seg = (n, cls) => n ? h("span", { class: cls, style: { width: (100 * n / t) + "%" } }) : null;
+  return h("div", { class: "obar", role: "img", "aria-label": `${pct(100 * c.capture / t)} captured, ${pct(100 * c.compromise / t)} compromised, ${pct(100 * c.no_route / t)} no route` },
+    seg(c.capture, "cap"), seg(c.compromise, "cmp"), seg(c.no_route, "nor"));
+}
+function tabEntries(body) {
+  const e = S.evalData;
+  if (!e) return body.append(h("div", { class: "empty-state" }, "Evaluating placement…"));
+  const algos = Object.keys(e.by_algorithm);
+  const t = h("table", { class: "data" }, h("thead", null, h("tr", null, h("th", null, "Entry point"), algos.map(a => h("th", null, a)))));
+  const tb = h("tbody"); t.append(tb);
+  for (const entry of S.topo.entry_nodes) {
+    const tr = h("tr", null, h("td", null, h("b", null, entry)));
+    for (const a of algos) {
+      const c = e.matrix.find(m => m.entry === entry && m.algorithm === a);
+      tr.append(h("td", null, c ? h("div", { class: "cell" }, outcomeBar(c),
+        h("small", null, `${pct(100 * c.capture / c.runs)} caught · ${pct(100 * c.compromise / c.runs)} breached · ${num(c.explored / c.runs)} explored · ${num(c.cost / c.runs)} hops `,
+          h("button", { class: "btn small", style: { marginLeft: "6px" }, onclick: () => { S.start = entry; S.algo = a; renderRail(); runAttack($("#runBtn")); } }, "Replay"))) : "—"));
+    }
+    tb.append(tr);
+  }
+  const maxE = Math.max(1, ...algos.map(a => e.by_algorithm[a].mean_explored));
+  const side = h("div", null, h("h3", { class: "sect" }, "Mean nodes explored"));
+  for (const a of algos) side.append(h("div", { class: "hbar" }, h("span", null, a),
+    h("i", { style: { width: (100 * e.by_algorithm[a].mean_explored / maxE) + "%", background: a === "A*" ? "var(--purple)" : "var(--cyan)" } }),
+    h("span", { class: "num" }, num(e.by_algorithm[a].mean_explored))));
+  side.append(h("p", { class: "note" }, `Score: ${S.weights.capture} per capture, ${S.weights.compromise} per compromise, ${S.weights.no_route} per missing route, ${S.weights.decoy_cost} per decoy placed, averaged over trials.`));
+  const key = (c, t) => h("span", null, h("i", { class: "sw", style: { background: c } }), t);
+  body.append(h("div", { class: "split" }, h("div", { class: "scroll" }, t), side),
+    h("div", { class: "legend", style: { padding: "12px 0 0", border: 0 } }, key("var(--lime)", "Caught by decoy"), key("var(--coral)", "Asset breached"), key("#5b6675", "No route")));
+}
+function tabLog(body) {
+  const r = S.replay.results[S.replay.algo];
+  if (!r) return body.append(h("div", { class: "empty-state" }, h("b", null, "No search recorded"), "Run an attack to list every step the algorithm takes."));
+  const f = v => v == null ? "∞" : num(v, Number.isInteger(v) ? 0 : 2);
+  const t = h("table", { class: "data" }, h("thead", null, h("tr", null, ["Step", "Host", "g", "h", "f", "What happened"].map((x, i) => h("th", { class: i >= 2 && i <= 4 ? "num" : "" }, x)))));
+  const tb = h("tbody"); t.append(tb);
+  r.events.forEach((ev, i) => {
+    const what = ev.outcome ? h("span", { class: "pill " + OUT[ev.outcome] }, ev.outcome)
+      : r.avoided.includes(ev.current_node) ? "Recognised the decoy and avoided it"
+      : `Expanded, checked ${ev.evaluated_nodes.length} neighbour${ev.evaluated_nodes.length === 1 ? "" : "s"}`;
+    const go = () => { stopPlay(); seek(i); };
+    tb.append(h("tr", { class: "click" + (i === S.replay.idx ? " cur" : ""), tabindex: 0, onclick: go, onkeydown: e => { if (e.key === "Enter") go(); } },
+      h("td", null, ev.step), h("td", null, ev.current_node || "—"), h("td", { class: "num" }, f(ev.g)), h("td", { class: "num" }, f(ev.h)),
+      h("td", { class: "num" }, f(ev.f)), h("td", null, what)));
+  });
+  body.append(h("div", { class: "scroll" }, t));
+}
+function tabOptimizer(body) {
+  if (!S.runs.length) return body.append(h("div", { class: "empty-state" }, h("b", null, "No optimizer runs yet"),
+    "Use Optimize placement to search for the best decoy sites. Runs from this session are listed here so you can compare them."));
+  const exact = S.runs.filter(r => r.label === "Exact search").map(r => r.evaluation.score);
+  const best = exact.length ? Math.max(...exact) : null;
+  const heads = ["Method", "Placement", "Score", "vs no decoys", "Captured", "Evaluations", "Time", ""];
+  const t = h("table", { class: "data" }, h("thead", null, h("tr", null, heads.map((x, i) => h("th", { class: i >= 2 && i <= 6 ? "num" : "" }, x)))));
+  const tb = h("tbody"); t.append(tb);
+  S.runs.slice().reverse().forEach(r => {
+    const sc = r.evaluation.score, gap = best != null && r.label !== "Exact search" ? best - sc : 0;
+    tb.append(h("tr", null, h("td", null, h("b", null, r.label), h("div", { class: "hint", style: { margin: 0 } }, r.model)),
+      h("td", null, h("div", { class: "fl" }, r.placement.length ? r.placement.map(p => h("span", { class: "tag decoy" }, p)) : "none")),
+      h("td", { class: "num" }, num(sc, 1), gap > 1e-9 && h("div", { class: "bad", style: { fontSize: "11px" } }, `${num(gap, 1)} below exact`)),
+      h("td", { class: "num " + (sc - r.baseline_score >= 0 ? "good" : "bad") }, signed(sc - r.baseline_score)),
+      h("td", { class: "num" }, pct(r.evaluation.capture_rate)), h("td", { class: "num" }, r.unique_evals), h("td", { class: "num" }, `${num(r.seconds, 2)}s`),
+      h("td", null, h("button", { class: "btn small", onclick: () => { S.decoys = new Set(r.placement); decoysChanged(); } }, "Apply"))));
+  });
+  body.append(h("div", { class: "scroll" }, t));
+  const last = S.runs[S.runs.length - 1];
+  if (last.trace && last.trace.length > 1) {
+    const W = 280, H = 64, lo = Math.min(...last.trace), hi = Math.max(...last.trace), span = hi - lo || 1;
+    const pts = last.trace.map((v, i) => `${(i / (last.trace.length - 1)) * (W - 8) + 4},${H - 6 - ((v - lo) / span) * (H - 12)}`).join(" ");
+    const sv = s("svg", { width: W, height: H, role: "img", "aria-label": "Best score after each restart" });
+    sv.append(s("polyline", { points: pts, fill: "none", stroke: "#B6F36B", "stroke-width": 2 }));
+    body.append(h("div", { style: { marginTop: "16px" } }, h("h3", { class: "sect" }, "Best score after each restart, latest hill climb"), sv));
+  }
+  if (last.note) body.append(h("p", { class: "note" }, last.note));
+}
+function tabBench(body) {
+  body.append(h("div", { class: "formrow" },
+    h("div", { class: "field" }, h("label", { for: "bseeds" }, "Seeds per optimizer"), h("input", { type: "number", id: "bseeds", value: S.benchSeeds, min: 1, max: 20 })),
+    h("button", { class: "btn primary", onclick: e => runBench(e.currentTarget) }, "Run benchmark"),
+    h("span", { class: "hint", style: { margin: 0, maxWidth: "60ch" } }, "Uses the budget, attacker model and topology currently set. Hill climb and annealing repeat per seed; exact search is the ground truth when the space is small enough.")));
+  const b = S.bench;
+  if (!b) return body.append(h("div", { class: "empty-state" }, h("b", null, "No benchmark yet"), "Compare every optimizer under identical conditions."));
+  const heads = ["Method", "Mean ± SD", "Best", "Reaches optimum", "Unique evals", "Time", "Best placement"];
+  const t = h("table", { class: "data" }, h("thead", null, h("tr", null, heads.map((x, i) => h("th", { class: i >= 1 && i <= 5 ? "num" : "" }, x)))));
+  const tb = h("tbody"); t.append(tb);
+  for (const r of b.rows) tb.append(h("tr", null, h("td", null, h("b", null, r.method)),
+    h("td", { class: "num" }, `${num(r.mean)} ± ${num(r.std)}`), h("td", { class: "num" }, num(r.best)),
+    h("td", { class: "num" }, r.optimal_rate == null ? "n/a" : pct(100 * r.optimal_rate)), h("td", { class: "num" }, num(r.evals, 0)),
+    h("td", { class: "num" }, `${num(r.seconds, 2)}s`), h("td", null, h("div", { class: "fl" }, (r.placement || []).map(p => h("span", { class: "tag decoy" }, p))))));
+  body.append(h("div", { class: "scroll" }, t),
+    h("p", { class: "note" }, `Budget ${b.budget}, ${b.search_space.toLocaleString()} possible placements. ${b.model}. “Reaches optimum” is the share of runs whose final score matches the exact optimum, so tied placements all count. The random row is one random placement, averaged over draws; the other rows are the best placement each optimizer found.`),
+    (b.budget === 0 || b.budget === S.topo.eligible_decoys.length) && h("p", { class: "note warn" }, "Only one placement exists at this budget, so every optimizer returns it and the comparison says nothing."));
+}
+function tabTopology(body) {
+  const ta = h("textarea", { class: "json", spellcheck: "false", "aria-label": "Topology JSON" });
+  ta.value = JSON.stringify({ network: S.topo.network, positions: S.topo.positions, entry_nodes: S.topo.entry_nodes,
+    real_asset: S.topo.real_asset, eligible_decoys: S.topo.eligible_decoys }, null, 2);
+  const file = h("input", { type: "file", accept: ".json,.csv", hidden: true, onchange: e => importFile(e.target) });
+  const rn = h("input", { type: "number", value: 14, min: 7, max: 60 }), rs = h("input", { type: "number", value: 1 });
+  body.append(h("div", { class: "cols" },
+    h("div", { class: "stack" }, h("h3", null, "Load a network"), file,
+      h("button", { class: "btn", onclick: () => file.click() }, "Import JSON or CSV…"),
+      h("a", { class: "btn", href: "/api/export", download: "topology.json", style: { textDecoration: "none", textAlign: "center" } }, "Export JSON"),
+      h("button", { class: "btn", onclick: startEdit }, "Edit on the map"),
+      h("h3", { style: { margin: "10px 0 0" } }, "Random network"),
+      h("div", { class: "two" }, h("div", { class: "field" }, h("label", null, "Nodes"), rn), h("div", { class: "field" }, h("label", null, "Seed"), rs)),
+      h("button", { class: "btn", onclick: e => act(e.currentTarget, "Generating…", async () => { loadState(await api("/api/topology/random", { nodes: rn.value, seed: rs.value })); toast("Random network loaded."); }) }, "Generate"),
+      h("button", { class: "btn danger", onclick: e => act(e.currentTarget, "Restoring…", async () => { loadState(await api("/api/topology/reset", {})); toast("Default network restored."); }) }, "Restore default")),
+    h("div", null, h("h3", null, "Topology JSON"), ta,
+      h("div", { class: "btnrow", style: { marginTop: "10px" } },
+        h("button", { class: "btn accent", style: { flex: "0 0 auto" }, onclick: e => act(e.currentTarget, "Validating…", async () => { loadState(await api("/api/topology/apply", { format: "json", text: ta.value })); toast("Topology applied. Placements and replay were reset."); }) }, "Validate & apply")),
+      h("p", { class: "note" }, "List every edge in both directions. CSV files need source and target columns and describe undirected edges. Applying a topology clears placements, replay and optimizer runs."))));
+}
+async function importFile(input) {
+  const f = input.files[0]; input.value = ""; if (!f) return;
+  const name = f.name.toLowerCase(), csv = name.endsWith(".csv");
+  if (!csv && !name.endsWith(".json")) return toast("Choose a .json or .csv file.", true);
+  const text = await f.text();
+  act(null, "Importing…", async () => { loadState(await api("/api/topology/apply", { format: csv ? "csv" : "json", text })); toast(`Imported ${f.name}.`); });
+}
+
+/* ============================== topology editor ============================== */
+function startEdit() {
+  clearReplay();
+  const T = S.topo;
+  S.edit = { positions: Object.fromEntries(Object.entries(T.positions).map(([k, v]) => [k, [...v]])),
+             edges: new Set(edgesOf(T.network).map(([a, b]) => [a, b].sort().join(SEP))),
+             entries: [...T.entry_nodes], asset: T.real_asset, tool: "move", sel: null, from: null };
+  renderEditing();
+}
+function stopEdit() { S.edit = null; S.drag = null; renderEditing(); }
+function renderEditing() { renderMapHead(); renderMap(); renderInspector(); renderReplayBar(); }
+function draftWarnings() {
+  const ed = S.edit, w = [];
+  if (!ed.asset) w.push("No real asset chosen.");
+  if (!ed.entries.length) w.push("No entry point chosen.");
+  if (ed.asset) {
+    const seen = new Set([ed.asset]), stack = [ed.asset];
+    while (stack.length) {
+      const n = stack.pop();
+      for (const k of ed.edges) { const [a, b] = k.split(SEP), o = a === n ? b : b === n ? a : null; if (o && !seen.has(o)) { seen.add(o); stack.push(o); } }
+    }
+    for (const en of ed.entries) if (!seen.has(en)) w.push(`Entry “${en}” has no path to the asset, so it always ends as “No route found”.`);
+  }
+  if (Object.keys(ed.positions).length && !Object.keys(ed.positions).some(n => !ed.entries.includes(n) && n !== ed.asset)) w.push("No node is left that could hold a decoy.");
+  return w;
+}
+function toggleEntry(n) {
+  const ed = S.edit; if (n === ed.asset) return toast("The real asset cannot also be an entry point.", true);
+  const i = ed.entries.indexOf(n); i >= 0 ? ed.entries.splice(i, 1) : ed.entries.push(n); renderEditing();
+}
+function setAsset(n) { const ed = S.edit, i = ed.entries.indexOf(n); if (i >= 0) ed.entries.splice(i, 1); ed.asset = n; renderEditing(); }
+function removeNode(n) {
+  const ed = S.edit; delete ed.positions[n];
+  ed.edges = new Set([...ed.edges].filter(k => !k.split(SEP).includes(n)));
+  ed.entries = ed.entries.filter(x => x !== n); if (ed.asset === n) ed.asset = null; ed.sel = ed.from = null; renderEditing();
+}
+function editNodeDown(name, ev) {
+  const ed = S.edit; if (!ed) return;
+  if (ed.tool === "connect") {
+    if (!ed.from) ed.from = name;
+    else if (ed.from === name) ed.from = null;
+    else { const k = [ed.from, name].sort().join(SEP); ed.edges.has(k) ? ed.edges.delete(k) : ed.edges.add(k); ed.from = null; }
+  } else if (ed.tool === "move") S.drag = { name };
+  ed.sel = name; renderEditing(); ev.preventDefault();
+}
+function editBackgroundDown(ev, svg) {
+  const ed = S.edit; if (!ed) return;
+  if (ed.tool !== "add") { ed.sel = ed.from = null; renderEditing(); return; }
+  const pos = unpx(ev.clientX, ev.clientY, svg.getBoundingClientRect());
+  let i = 1; while (`Node${i}` in ed.positions) i++;
+  const name = (window.prompt("Node name:", `Node${i}`) || "").trim();
+  if (!name) return;
+  if (name in ed.positions) return toast(`Node “${name}” already exists.`, true);
+  ed.positions[name] = pos; ed.sel = name; renderEditing();
+}
+window.addEventListener("pointermove", ev => {
+  if (!S.drag || !S.edit) return;
+  const svg = $("#mapWrap svg"); if (!svg) return;
+  S.edit.positions[S.drag.name] = unpx(ev.clientX, ev.clientY, svg.getBoundingClientRect()); renderMap();
+});
+window.addEventListener("pointerup", () => { S.drag = null; });
+async function applyEdit(btn) {
+  const ed = S.edit; if (!ed) return;
+  if (!ed.asset) return toast("Choose a real asset first: select a node, then Set as asset.", true);
+  if (!ed.entries.length) return toast("Choose at least one entry point: select a node, then Toggle entry.", true);
+  const nodes = Object.keys(ed.positions), network = Object.fromEntries(nodes.map(n => [n, []]));
+  for (const k of ed.edges) { const [a, b] = k.split(SEP); if (network[a] && network[b]) { network[a].push(b); network[b].push(a); } }
+  for (const n of nodes) network[n].sort();
+  const warn = draftWarnings();
+  if (warn.length && !window.confirm(warn.join("\n") + "\n\nApply this topology anyway?")) return;
+  await act(btn, "Validating…", async () => {
+    const payload = { network, positions: ed.positions, entry_nodes: ed.entries, real_asset: ed.asset,
+      eligible_decoys: nodes.filter(n => !ed.entries.includes(n) && n !== ed.asset).sort() };
+    loadState(await api("/api/topology/apply", { format: "json", payload }));   // a rejected draft stays open
+    toast("Topology applied. Placements and replay were reset.");
+  });
+}
+window.addEventListener("keydown", e => {
+  if (["input", "textarea", "select"].includes((e.target.tagName || "").toLowerCase())) return;
+  if (S.edit) { if ((e.key === "Delete" || e.key === "Backspace") && S.edit.sel) removeNode(S.edit.sel); if (e.key === "Escape") stopEdit(); return; }
+  if (e.key === "ArrowRight" && S.replay.idx >= 0) { stopPlay(); seek(S.replay.idx + 1); }
+  if (e.key === "ArrowLeft" && S.replay.idx >= 0) { stopPlay(); seek(S.replay.idx - 1); }
+});
+
+/* ============================== actions ============================== */
+const reqBody = extra => ({ decoys: [...S.decoys], model: readModel(), ...extra });
+function toggleDecoy(n) { S.decoys.has(n) ? S.decoys.delete(n) : S.decoys.add(n); decoysChanged(); }
+function decoysChanged() { clearReplay(); S.evalData = null; renderRail(); renderKPIs(); renderReplayAll(); if (S.tab !== "log") renderTab(); scheduleEval(); }
+let evalTimer = null;
+function scheduleEval() { clearTimeout(evalTimer); evalTimer = setTimeout(refreshEval, 220); }
+async function refreshEval() {
+  const seq = ++S.evalSeq; setBusy(true, "Evaluating…");
+  try {
+    const r = await api("/api/evaluate", reqBody());
+    if (seq !== S.evalSeq) return;
+    S.evalData = r.evaluation; S.baseline = r.baseline_score; renderKPIs(); if (S.tab === "entries") renderTab();
+  } catch (e) { if (seq === S.evalSeq) { toast(e.message, true); S.evalData = null; renderKPIs(); } }
+  finally { setBusy(false); }
+}
+function runAttack(btn) {
+  return act(btn, "Running attack…", async () => {
+    stopPlay(); const algo = S.algo;
+    const r = await api("/api/attack", reqBody({ algorithm: algo, start: S.start }));
+    S.replay.results = { [algo]: r.result }; S.replay.algo = algo; S.replay.idx = 0;
+    S.tab = "log"; renderTabs(); renderReplayAll(); renderTab();
+  });
+}
+function compareBoth(btn) {
+  return act(btn, "Comparing…", async () => {
+    stopPlay(); const r = await api("/api/compare", reqBody({ start: S.start }));
+    S.replay.results = r.results; S.replay.algo = "GBFS"; S.replay.idx = 0; renderReplayAll();
+    const g = r.results.GBFS, a = r.results["A*"];
+    toast(`GBFS: ${g.outcome}, ${g.explored} expanded. A*: ${a.outcome}, ${a.explored} expanded.`);
+  });
+}
+function optimize(btn) {
+  return act(btn, "Optimizing…", async () => {
+    const r = await api("/api/optimize", reqBody({ method: S.method, budget: $("#budget").value, restarts: $("#restarts").value,
+      iterations: $("#iters").value, seed: $("#optSeed").value }));
+    clearReplay(); S.decoys = new Set(r.placement); S.evalData = r.evaluation; S.baseline = r.baseline_score;
+    S.runs.push(r); if (r.note) toast(r.note);
+    S.tab = "optimizer"; renderRail(); renderKPIs(); renderReplayAll(); renderTabs(); renderTab();
+    toast(`${r.label} placed ${r.placement.join(", ") || "no decoys"}: score ${num(r.evaluation.score, 1)} after ${r.evaluations} evaluations.`);
+  });
+}
+function runBench(btn) {
+  const seeds = $("#bseeds").value; S.benchSeeds = seeds;
+  return act(btn, "Benchmarking…", async () => {
+    S.bench = await api("/api/benchmark", { model: readModel(), budget: $("#budget").value, seeds });
+    if (S.tab === "bench") renderTab();
+  });
+}
+
+/* ============================== boot ============================== */
+function loadState(st) {
+  stopPlay(); S.topo = st.topology; S.weights = st.weights; S.decoys = new Set(); S.runs = []; S.bench = null;
+  S.edit = null; S.drag = null; S.replay.results = {}; S.replay.idx = -1; S.evalData = null;
+  const b = $("#budget"); b.max = S.topo.eligible_decoys.length; b.value = Math.min(st.default_budget, b.max);
+  renderHeader(); renderRail(); renderKPIs(); renderMapHead(); renderMap(); renderInspector(); renderReplayBar(); renderLegend(); renderTabs(); renderTab();
+  scheduleEval();
+}
+function modelChanged() { renderHeader(); clearReplay(); renderReplayAll(); S.evalData = null; renderKPIs(); scheduleEval(); }
+function bind() {
+  for (const [id, key] of [["#algoSeg", "algo"], ["#methodSeg", "method"]])
+    $(id).addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; S[key] = b.dataset.v; renderRail(); });
+  $("#startSel").addEventListener("change", e => { S.start = e.target.value; });
+  $("#budget").addEventListener("input", renderRail);
+  $("#runBtn").addEventListener("click", e => runAttack(e.currentTarget));
+  $("#cmpBtn").addEventListener("click", e => compareBoth(e.currentTarget));
+  $("#optBtn").addEventListener("click", e => optimize(e.currentTarget));
+  $("#clearBtn").addEventListener("click", () => { S.decoys.clear(); decoysChanged(); });
+  $("#presets").addEventListener("click", e => {
+    const p = PRESETS[e.target.dataset.p]; if (!p) return;
+    for (const k of ["noise", "lure", "trials"]) $("#" + k).value = p[k];
+    $("#detect").value = p.detect; modelChanged();
+  });
+  for (const id of ["noise", "detect", "lure", "trials", "mseed"]) $("#" + id).addEventListener("change", modelChanged);
+  new ResizeObserver(() => { if (S.topo && Math.abs($("#mapWrap").clientWidth - mapW) > 2) renderMap(); }).observe($("#mapWrap"));
+}
+bind();
+api("/api/state").then(loadState).catch(e => toast("Cannot reach the simulator: " + e.message, true));
+</script>
+</body>
+</html>
