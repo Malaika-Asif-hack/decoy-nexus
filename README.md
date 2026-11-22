@@ -1,9 +1,6 @@
 # Decoy Nexus — AI Honeypot Placement Simulator
 
-> **Educational simulation, not a real honeypot deployment.**
-> Decoy Nexus runs entirely on an abstract graph in memory. It never opens a
-> socket, scans a host, or touches a real network, and nothing here is
-> deployment-ready security tooling.
+> The placement simulation runs on an in-memory graph. Its optional web dashboard starts a local HTTP server on the loopback interface. Simulated attacker paths are graph traversals.
 
 ## What this is — and what it is not
 
