@@ -1,4 +1,21 @@
-# Decoy Nexus — AI Honeypot Placement Simulator
+# Decoy Nexus
+
+> **AI honeypot placement simulator** — graph search, defensive optimisation, comparative experiments and an interactive local dashboard.
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Interface](https://img.shields.io/badge/Interface-Web%20dashboard-6744C0)
+![Tests](https://img.shields.io/badge/Verified%20self--tests-33%2F33-248A3D)
+
+## At a glance
+
+| Explore | Method |
+| --- | --- |
+| Simulated attacker paths | Greedy Best-First Search and A* |
+| Defender decoy placement | Hill climbing, simulated annealing and exhaustive comparison |
+| Evaluation | Seeded topology, capture/compromise outcomes and Monte Carlo trials |
+| Interface | Local browser dashboard, graph topology editor and benchmark CLI |
+
+**Verification:** 33/33 self-tests passed, the default benchmark completed, and both the dashboard and its state API returned successful local HTTP responses. All simulated paths use an in-memory graph; no real network is scanned.
 
 > The placement simulation runs on an in-memory graph. Its optional web dashboard starts a local HTTP server on the loopback interface. Simulated attacker paths are graph traversals.
 
