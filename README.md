@@ -6,6 +6,18 @@
 ![Interface](https://img.shields.io/badge/Interface-Web%20dashboard-6744C0)
 ![Tests](https://img.shields.io/badge/Verified%20self--tests-33%2F33-248A3D)
 
+## Dashboard preview
+
+Captured from the actual running dashboard against the default synthetic 11-node network. The project includes an interactive topology map, step-by-step graph search, placement optimisation and comparative benchmarks.
+
+![Decoy Nexus dashboard with optimised honeypot placement](screenshots/01-dashboard.jpg)
+
+| Graph search replay | Optimiser benchmark |
+| --- | --- |
+| [![Step-by-step graph search replay](screenshots/02-search-replay.jpg)](screenshots/02-search-replay.jpg) | [![Comparative benchmark results](screenshots/03-benchmark.jpg)](screenshots/03-benchmark.jpg) |
+
+Run `python main.py` to explore these views interactively. The [dashboard capture workflow](.github/workflows/dashboard-preview.yml) verifies the simulation and generates reproducible screenshots from the live local application.
+
 ## At a glance
 
 | Explore | Method |
